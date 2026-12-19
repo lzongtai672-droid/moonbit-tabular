@@ -1,4 +1,4 @@
-﻿///|
+///|
 fn approx_eq(a : Double, b : Double, eps~ : Double = 0.000001) -> Bool {
   let diff = if a >= b { a - b } else { b - a }
   diff <= eps
@@ -6,7 +6,9 @@ fn approx_eq(a : Double, b : Double, eps~ : Double = 0.000001) -> Bool {
 
 ///|
 test "csv basic parsing and trailing newline" {
-  let rows1 = @tabular.parse_csv("id,name,role\n1,Alice,Engineer\n2,Bob,Designer\n")
+  let rows1 = @tabular.parse_csv(
+    "id,name,role\n1,Alice,Engineer\n2,Bob,Designer\n",
+  )
   assert_eq(rows1, [
     ["id", "name", "role"],
     ["1", "Alice", "Engineer"],
@@ -42,7 +44,10 @@ test "csv empty cells leading trailing commas and blank lines" {
   assert_eq(rows, [["", "a", "", ""], ["", "", "b", ""]])
 
   let skip_opts = @tabular.CsvOptions::custom(skip_empty_lines=true)
-  let cleaned = @tabular.parse_csv("a,b\n\n1,2\r\n\r\n\"\"\n", options=skip_opts)
+  let cleaned = @tabular.parse_csv(
+    "a,b\n\n1,2\r\n\r\n\"\"\n",
+    options=skip_opts,
+  )
   assert_eq(cleaned, [["a", "b"], ["1", "2"], [""]])
 }
 
@@ -328,4 +333,31 @@ test "end_to_end table describe_markdown statistical report" {
     "| latency_ms |     3 |       1 |  20.00 |   8.16 |  10.00 |  20.00 |  30.00 |\n" +
     "| qps        |     3 |       1 | 200.00 |  81.65 | 100.00 | 200.00 | 300.00 |"
   inspect(report, content=expected)
+}
+
+///|
+test "table to_ndjson escaping and empty handling" {
+  let tbl = @tabular.Table::from_csv(
+    "id,msg\n1,\"hello \"\"world\"\"\"\n2,\"line1\nline2\"",
+  )
+  let ndjson = tbl.to_ndjson()
+  let expected = "{\"id\":\"1\",\"msg\":\"hello \\\"world\\\"\"}\n" +
+    "{\"id\":\"2\",\"msg\":\"line1\\nline2\"}"
+  inspect(ndjson, content=expected)
+
+  let empty_tbl = @tabular.Table::from_csv("")
+  inspect(empty_tbl.to_ndjson(), content="")
+}
+
+///|
+test "table to_ascii_box terminal rendering" {
+  let tbl = @tabular.Table::from_csv("Key,Val\ncpu,32\nmode,fast")
+  let ascii = tbl.to_ascii_box()
+  let expected = "+------+------+\n" +
+    "| Key  | Val  |\n" +
+    "+------+------+\n" +
+    "| cpu  | 32   |\n" +
+    "| mode | fast |\n" +
+    "+------+------+"
+  inspect(ascii, content=expected)
 }

@@ -1,4 +1,4 @@
-﻿///|
+///|
 /// Structured errors raised by numerical parsing and statistical calculations.
 #derive(Debug, Eq)
 pub(all) suberror StatsError {
@@ -11,8 +11,8 @@ pub(all) suberror StatsError {
 /// Comprehensive descriptive statistics summary for a numeric series or column.
 #derive(Debug, Eq)
 pub(all) struct ColumnSummary {
-  count : Int
-  null_count : Int
+  count : Int32
+  null_count : Int32
   sum : Double
   mean : Double
   median : Double
@@ -60,7 +60,7 @@ fn trim_ascii(raw : String) -> String {
 }
 
 ///|
-fn digit_value(ch : Char) -> Int? {
+fn digit_value(ch : Char) -> Int32? {
   match ch {
     '0' => Some(0)
     '1' => Some(1)
@@ -77,7 +77,7 @@ fn digit_value(ch : Char) -> Int? {
 }
 
 ///|
-fn pow10_double(exp : Int) -> Double {
+fn pow10_double(exp : Int32) -> Double {
   let mut result = 1.0
   let mut base = 10.0
   let mut e = exp
@@ -242,7 +242,7 @@ fn copy_and_sort(values : Array[Double]) -> Array[Double] {
 }
 
 ///|
-fn quicksort_range(arr : Array[Double], low : Int, high : Int) -> Unit {
+fn quicksort_range(arr : Array[Double], low : Int32, high : Int32) -> Unit {
   if low >= high {
     return
   }
@@ -362,7 +362,10 @@ fn sorted_percentile(sorted : Array[Double], p : Double) -> Double {
 
 ///|
 /// Computes the `p`-th percentile (`0.0 <= p <= 100.0`) using linear interpolation (R-7 / NumPy standard).
-pub fn percentile(values : Array[Double], p : Double) -> Double raise StatsError {
+pub fn percentile(
+  values : Array[Double],
+  p : Double,
+) -> Double raise StatsError {
   if values.length() == 0 {
     raise StatsError::EmptyDataset
   }
@@ -378,7 +381,7 @@ pub fn percentile(values : Array[Double], p : Double) -> Double raise StatsError
 /// using Welford's numerically stable online algorithm.
 pub fn variance(
   values : Array[Double],
-  sample~ : Bool = false
+  sample~ : Bool = false,
 ) -> Double raise StatsError {
   let n = values.length()
   if n == 0 {
@@ -410,7 +413,7 @@ pub fn variance(
 /// Computes population standard deviation (`sample = false`) or sample standard deviation (`sample = true`).
 pub fn std_dev(
   values : Array[Double],
-  sample~ : Bool = false
+  sample~ : Bool = false,
 ) -> Double raise StatsError {
   variance(values, sample~).sqrt()
 }
@@ -419,7 +422,7 @@ pub fn std_dev(
 /// Computes all descriptive statistics for a numeric array in a single summary struct.
 pub fn summarize(
   values : Array[Double],
-  null_count~ : Int = 0
+  null_count~ : Int32 = 0,
 ) -> ColumnSummary raise StatsError {
   let n = values.length()
   if n == 0 {
@@ -462,7 +465,7 @@ pub fn summarize(
 /// (`""`, `"NA"`, `"N/A"`, `"null"`, `"NaN"`, `"-"`) are counted in `null_count` and skipped.
 pub fn summarize_column(
   cells : Array[String],
-  ignore_missing~ : Bool = true
+  ignore_missing~ : Bool = true,
 ) -> ColumnSummary raise StatsError {
   let nums : Array[Double] = []
   let mut nulls = 0
@@ -481,14 +484,8 @@ pub fn summarize_column(
 
 ///|
 /// Formats a `Double` with fixed decimal places (`0 <= decimals <= 6`) and half-up rounding.
-pub fn format_fixed(val : Double, decimals~ : Int = 2) -> String {
-  let d = if decimals < 0 {
-    0
-  } else if decimals > 6 {
-    6
-  } else {
-    decimals
-  }
+pub fn format_fixed(val : Double, decimals~ : Int32 = 2) -> String {
+  let d = if decimals < 0 { 0 } else if decimals > 6 { 6 } else { decimals }
   let mut factor = 1
   let mut k = 0
   while k < d {
@@ -531,7 +528,7 @@ pub fn format_fixed(val : Double, decimals~ : Int = 2) -> String {
 pub fn Table::describe_column(
   self : Table,
   column_name : String,
-  ignore_missing~ : Bool = true
+  ignore_missing~ : Bool = true,
 ) -> ColumnSummary raise {
   let cells = self.column(column_name)
   summarize_column(cells, ignore_missing~)
@@ -542,7 +539,7 @@ pub fn Table::describe_column(
 pub fn Table::describe_markdown(
   self : Table,
   numeric_columns : Array[String],
-  decimals~ : Int = 2
+  decimals~ : Int32 = 2,
 ) -> String raise {
   let report_headers = [
     "Column", "Count", "Missing", "Mean", "StdDev", "Min", "Median", "Max",

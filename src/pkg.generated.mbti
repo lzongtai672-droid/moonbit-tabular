@@ -1,0 +1,135 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "lzongtai672-droid/tabular"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn csv_to_markdown(String, alignments? : Array[Alignment], csv_options? : CsvOptions, pretty_pad? : Bool) -> String raise CsvError
+
+pub fn format_fixed(Double, decimals? : Int32) -> String
+
+pub fn max_value(Array[Double]) -> Double raise StatsError
+
+pub fn mean(Array[Double]) -> Double raise StatsError
+
+pub fn median(Array[Double]) -> Double raise StatsError
+
+pub fn min_value(Array[Double]) -> Double raise StatsError
+
+pub fn parse_csv(String, options? : CsvOptions) -> Array[Array[String]] raise CsvError
+
+pub fn parse_number(String) -> Double raise StatsError
+
+pub fn parse_tsv(String) -> Array[Array[String]] raise CsvError
+
+pub fn percentile(Array[Double], Double) -> Double raise StatsError
+
+pub fn render_markdown_table(Array[String], Array[Array[String]], options? : MarkdownOptions) -> String
+
+pub fn std_dev(Array[Double], sample? : Bool) -> Double raise StatsError
+
+pub fn stringify_csv(Array[Array[String]], options? : CsvOptions) -> String
+
+pub fn stringify_tsv(Array[Array[String]]) -> String
+
+pub fn sum(Array[Double]) -> Double
+
+pub fn summarize(Array[Double], null_count? : Int32) -> ColumnSummary raise StatsError
+
+pub fn summarize_column(Array[String], ignore_missing? : Bool) -> ColumnSummary raise StatsError
+
+pub fn variance(Array[Double], sample? : Bool) -> Double raise StatsError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CsvError {
+  UnterminatedQuote(Int32, Int32)
+  UnexpectedQuoteInUnquotedField(Int32, Int32)
+  UnexpectedCharAfterQuote(Int32, Int32, Char)
+  InconsistentColumnCount(Int32, Int32, Int32)
+  ColumnNotFound(String)
+  ColumnIndexOutOfBounds(Int32, Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror StatsError {
+  EmptyDataset
+  InvalidNumber(String)
+  InvalidPercentile(Double)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Alignment {
+  Left
+  Center
+  Right
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ColumnSummary {
+  count : Int32
+  null_count : Int32
+  sum : Double
+  mean : Double
+  median : Double
+  min : Double
+  max : Double
+  variance : Double
+  sample_variance : Double
+  std_dev : Double
+  sample_std_dev : Double
+  p25 : Double
+  p75 : Double
+  iqr : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CsvOptions {
+  delimiter : Char
+  quote : Char
+  strict : Bool
+  trim_whitespace : Bool
+  skip_empty_lines : Bool
+  line_ending : String
+}
+pub fn CsvOptions::custom(delimiter? : Char, quote? : Char, strict? : Bool, trim_whitespace? : Bool, skip_empty_lines? : Bool, line_ending? : String) -> Self
+pub fn CsvOptions::default() -> Self
+pub fn CsvOptions::tsv() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MarkdownOptions {
+  alignments : Array[Alignment]
+  pretty_pad : Bool
+  escape_pipes : Bool
+  min_col_width : Int32
+}
+pub fn MarkdownOptions::custom(alignments? : Array[Alignment], pretty_pad? : Bool, escape_pipes? : Bool, min_col_width? : Int32) -> Self
+pub fn MarkdownOptions::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Table {
+  headers : Array[String]
+  rows : Array[Array[String]]
+}
+pub fn Table::col_count(Self) -> Int32
+pub fn Table::column(Self, String) -> Array[String] raise CsvError
+pub fn Table::column_at(Self, Int32) -> Array[String] raise CsvError
+pub fn Table::column_index(Self, String) -> Int32 raise CsvError
+pub fn Table::describe_column(Self, String, ignore_missing? : Bool) -> ColumnSummary raise
+pub fn Table::describe_markdown(Self, Array[String], decimals? : Int32) -> String raise
+pub fn Table::filter_rows(Self, (Array[String]) -> Bool) -> Self
+pub fn Table::from_csv(String, has_header? : Bool, options? : CsvOptions) -> Self raise CsvError
+pub fn Table::new(Array[String], Array[Array[String]]) -> Self raise CsvError
+pub fn Table::row_count(Self) -> Int32
+pub fn Table::select_columns(Self, Array[String]) -> Self raise CsvError
+pub fn Table::to_ascii_box(Self) -> String
+pub fn Table::to_csv(Self, options? : CsvOptions) -> String
+pub fn Table::to_markdown(Self, alignments? : Array[Alignment], pretty_pad? : Bool) -> String
+pub fn Table::to_ndjson(Self) -> String
+
+// Type aliases
+
+// Traits

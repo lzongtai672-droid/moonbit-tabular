@@ -1,4 +1,4 @@
-﻿///|
+///|
 /// Column alignment modes for GitHub Flavored Markdown (GFM) tables.
 #derive(Debug, Eq)
 pub(all) enum Alignment {
@@ -14,13 +14,13 @@ pub(all) struct MarkdownOptions {
   alignments : Array[Alignment]
   pretty_pad : Bool
   escape_pipes : Bool
-  min_col_width : Int
+  min_col_width : Int32
 }
 
 ///|
 /// Default GFM table rendering options (padded monospace columns, escaped pipes).
 pub fn MarkdownOptions::default() -> MarkdownOptions {
-  { alignments: [], pretty_pad: true, escape_pipes: true, min_col_width: 3 }
+  { alignments: [], pretty_pad: true, escape_pipes: true, min_col_width: 3, }
 }
 
 ///|
@@ -29,9 +29,9 @@ pub fn MarkdownOptions::custom(
   alignments~ : Array[Alignment] = [],
   pretty_pad~ : Bool = true,
   escape_pipes~ : Bool = true,
-  min_col_width~ : Int = 3
+  min_col_width~ : Int32 = 3,
 ) -> MarkdownOptions {
-  { alignments, pretty_pad, escape_pipes, min_col_width }
+  { alignments, pretty_pad, escape_pipes, min_col_width, }
 }
 
 ///|
@@ -63,7 +63,7 @@ fn sanitize_markdown_cell(cell : String, escape_pipes : Bool) -> String {
 }
 
 ///|
-fn unicode_char_len(s : String) -> Int {
+fn unicode_char_len(s : String) -> Int32 {
   let mut count = 0
   for _ in s {
     count = count + 1
@@ -72,7 +72,7 @@ fn unicode_char_len(s : String) -> Int {
 }
 
 ///|
-fn write_repeated_char(sb : StringBuilder, ch : Char, count : Int) -> Unit {
+fn write_repeated_char(sb : StringBuilder, ch : Char, count : Int32) -> Unit {
   let mut i = 0
   while i < count {
     sb.write_char(ch)
@@ -81,7 +81,7 @@ fn write_repeated_char(sb : StringBuilder, ch : Char, count : Int) -> Unit {
 }
 
 ///|
-fn alignment_at(alignments : Array[Alignment], col : Int) -> Alignment {
+fn alignment_at(alignments : Array[Alignment], col : Int32) -> Alignment {
   if col < alignments.length() {
     alignments[col]
   } else {
@@ -90,7 +90,7 @@ fn alignment_at(alignments : Array[Alignment], col : Int) -> Alignment {
 }
 
 ///|
-fn min_width_for_alignment(align : Alignment, base_min : Int) -> Int {
+fn min_width_for_alignment(align : Alignment, base_min : Int32) -> Int32 {
   let effective_base = if base_min < 3 { 3 } else { base_min }
   match align {
     Alignment::Left => if effective_base < 4 { 4 } else { effective_base }
@@ -100,7 +100,11 @@ fn min_width_for_alignment(align : Alignment, base_min : Int) -> Int {
 }
 
 ///|
-fn format_padded_cell(text : String, width : Int, align : Alignment) -> String {
+fn format_padded_cell(
+  text : String,
+  width : Int32,
+  align : Alignment,
+) -> String {
   let len = unicode_char_len(text)
   if len >= width {
     return text
@@ -129,9 +133,9 @@ fn format_padded_cell(text : String, width : Int, align : Alignment) -> String {
 
 ///|
 fn format_separator_cell(
-  width : Int,
+  width : Int32,
   align : Alignment,
-  pretty_pad : Bool
+  pretty_pad : Bool,
 ) -> String {
   if !pretty_pad {
     return match align {
@@ -168,7 +172,7 @@ fn format_separator_cell(
 pub fn render_markdown_table(
   headers : Array[String],
   rows : Array[Array[String]],
-  options~ : MarkdownOptions = MarkdownOptions::default()
+  options~ : MarkdownOptions = MarkdownOptions::default(),
 ) -> String {
   let mut col_count = headers.length()
   let mut r = 0
@@ -205,7 +209,7 @@ pub fn render_markdown_table(
     r = r + 1
   }
 
-  let widths : Array[Int] = []
+  let widths : Array[Int32] = []
   c = 0
   while c < col_count {
     let align = alignment_at(options.alignments, c)
@@ -283,7 +287,7 @@ pub fn render_markdown_table(
 pub fn Table::to_markdown(
   self : Table,
   alignments~ : Array[Alignment] = [],
-  pretty_pad~ : Bool = true
+  pretty_pad~ : Bool = true,
 ) -> String {
   let opts = MarkdownOptions::custom(alignments~, pretty_pad~)
   render_markdown_table(self.headers, self.rows, options=opts)
@@ -295,9 +299,8 @@ pub fn csv_to_markdown(
   csv_input : String,
   alignments~ : Array[Alignment] = [],
   csv_options~ : CsvOptions = CsvOptions::default(),
-  pretty_pad~ : Bool = true
+  pretty_pad~ : Bool = true,
 ) -> String raise CsvError {
   let table = Table::from_csv(csv_input, has_header=true, options=csv_options)
   table.to_markdown(alignments~, pretty_pad~)
 }
-

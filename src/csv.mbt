@@ -1,13 +1,13 @@
-﻿///|
+///|
 /// Structured errors raised during RFC-4180 CSV/TSV parsing and Table operations.
 #derive(Debug, Eq)
 pub(all) suberror CsvError {
-  UnterminatedQuote(Int, Int)
-  UnexpectedQuoteInUnquotedField(Int, Int)
-  UnexpectedCharAfterQuote(Int, Int, Char)
-  InconsistentColumnCount(Int, Int, Int)
+  UnterminatedQuote(Int32, Int32)
+  UnexpectedQuoteInUnquotedField(Int32, Int32)
+  UnexpectedCharAfterQuote(Int32, Int32, Char)
+  InconsistentColumnCount(Int32, Int32, Int32)
   ColumnNotFound(String)
-  ColumnIndexOutOfBounds(Int, Int)
+  ColumnIndexOutOfBounds(Int32, Int32)
 }
 
 ///|
@@ -56,16 +56,9 @@ pub fn CsvOptions::custom(
   strict~ : Bool = true,
   trim_whitespace~ : Bool = false,
   skip_empty_lines~ : Bool = false,
-  line_ending~ : String = "\n"
+  line_ending~ : String = "\n",
 ) -> CsvOptions {
-  {
-    delimiter,
-    quote,
-    strict,
-    trim_whitespace,
-    skip_empty_lines,
-    line_ending,
-  }
+  { delimiter, quote, strict, trim_whitespace, skip_empty_lines, line_ending, }
 }
 
 ///|
@@ -86,7 +79,7 @@ fn is_horizontal_space(ch : Char, delimiter : Char, quote : Char) -> Bool {
 fn trim_horizontal_spaces(
   raw : String,
   delimiter : Char,
-  quote : Char
+  quote : Char,
 ) -> String {
   let chars : Array[Char] = []
   for c in raw {
@@ -120,7 +113,7 @@ fn trim_horizontal_spaces(
 fn finalize_field(
   buf : StringBuilder,
   was_quoted : Bool,
-  options : CsvOptions
+  options : CsvOptions,
 ) -> String {
   let raw = buf.to_string()
   if options.trim_whitespace && !was_quoted {
@@ -134,7 +127,7 @@ fn finalize_field(
 fn should_commit_row(
   row : Array[String],
   row_had_quotes : Bool,
-  options : CsvOptions
+  options : CsvOptions,
 ) -> Bool {
   if options.skip_empty_lines &&
     !row_had_quotes &&
@@ -154,7 +147,7 @@ fn should_commit_row(
 /// exact `(line, column)` diagnostics on malformed inputs.
 pub fn parse_csv(
   input : String,
-  options~ : CsvOptions = CsvOptions::default()
+  options~ : CsvOptions = CsvOptions::default(),
 ) -> Array[Array[String]] raise CsvError {
   let chars : Array[Char] = []
   for c in input {
@@ -374,7 +367,7 @@ fn needs_quoting(cell : String, options : CsvOptions) -> Bool {
 /// quotes and escapes embedded quotes by doubling them (`""`).
 pub fn stringify_csv(
   rows : Array[Array[String]],
-  options~ : CsvOptions = CsvOptions::default()
+  options~ : CsvOptions = CsvOptions::default(),
 ) -> String {
   let sb = StringBuilder()
   let row_count = rows.length()
@@ -430,7 +423,7 @@ pub(all) struct Table {
 /// Constructs a validated rectangular `Table`, ensuring every row matches `headers.length()`.
 pub fn Table::new(
   headers : Array[String],
-  rows : Array[Array[String]]
+  rows : Array[Array[String]],
 ) -> Table raise CsvError {
   let expected = headers.length()
   let mut r = 0
@@ -441,7 +434,7 @@ pub fn Table::new(
     }
     r = r + 1
   }
-  { headers, rows }
+  { headers, rows, }
 }
 
 ///|
@@ -452,11 +445,11 @@ pub fn Table::new(
 pub fn Table::from_csv(
   input : String,
   has_header~ : Bool = true,
-  options~ : CsvOptions = CsvOptions::default()
+  options~ : CsvOptions = CsvOptions::default(),
 ) -> Table raise CsvError {
   let raw_rows = parse_csv(input, options~)
   if raw_rows.length() == 0 {
-    return { headers: [], rows: [] }
+    return { headers: [], rows: [], }
   }
   if has_header {
     let headers = raw_rows[0]
@@ -471,7 +464,7 @@ pub fn Table::from_csv(
       data_rows.push(raw_rows[r])
       r = r + 1
     }
-    { headers, rows: data_rows }
+    { headers, rows: data_rows, }
   } else {
     let expected = raw_rows[0].length()
     let headers : Array[String] = []
@@ -486,19 +479,19 @@ pub fn Table::from_csv(
 
 ///|
 /// Returns the number of data rows (excluding headers).
-pub fn Table::row_count(self : Table) -> Int {
+pub fn Table::row_count(self : Table) -> Int32 {
   self.rows.length()
 }
 
 ///|
 /// Returns the number of columns.
-pub fn Table::col_count(self : Table) -> Int {
+pub fn Table::col_count(self : Table) -> Int32 {
   self.headers.length()
 }
 
 ///|
 /// Finds the zero-based index of a column by exact header name.
-pub fn Table::column_index(self : Table, name : String) -> Int raise CsvError {
+pub fn Table::column_index(self : Table, name : String) -> Int32 raise CsvError {
   let mut i = 0
   while i < self.headers.length() {
     if self.headers[i] == name {
@@ -513,7 +506,7 @@ pub fn Table::column_index(self : Table, name : String) -> Int raise CsvError {
 /// Extracts all cell values in the column at `index`.
 pub fn Table::column_at(
   self : Table,
-  index : Int
+  index : Int32,
 ) -> Array[String] raise CsvError {
   let total = self.headers.length()
   if index < 0 || index >= total {
@@ -530,7 +523,10 @@ pub fn Table::column_at(
 
 ///|
 /// Extracts all cell values in the column matching `name`.
-pub fn Table::column(self : Table, name : String) -> Array[String] raise CsvError {
+pub fn Table::column(
+  self : Table,
+  name : String,
+) -> Array[String] raise CsvError {
   let idx = self.column_index(name)
   self.column_at(idx)
 }
@@ -539,7 +535,7 @@ pub fn Table::column(self : Table, name : String) -> Array[String] raise CsvErro
 /// Returns a new `Table` retaining only rows that satisfy `predicate`.
 pub fn Table::filter_rows(
   self : Table,
-  predicate : (Array[String]) -> Bool
+  predicate : (Array[String]) -> Bool,
 ) -> Table {
   let filtered : Array[Array[String]] = []
   let mut r = 0
@@ -549,16 +545,16 @@ pub fn Table::filter_rows(
     }
     r = r + 1
   }
-  { headers: self.headers, rows: filtered }
+  { headers: self.headers, rows: filtered, }
 }
 
 ///|
 /// Projects a subset (or reordered view) of columns by header names.
 pub fn Table::select_columns(
   self : Table,
-  names : Array[String]
+  names : Array[String],
 ) -> Table raise CsvError {
-  let indices : Array[Int] = []
+  let indices : Array[Int32] = []
   let new_headers : Array[String] = []
   let mut i = 0
   while i < names.length() {
@@ -579,14 +575,14 @@ pub fn Table::select_columns(
     new_rows.push(projected)
     r = r + 1
   }
-  { headers: new_headers, rows: new_rows }
+  { headers: new_headers, rows: new_rows, }
 }
 
 ///|
 /// Serializes the `Table` (including header row) back to CSV/TSV format.
 pub fn Table::to_csv(
   self : Table,
-  options~ : CsvOptions = CsvOptions::default()
+  options~ : CsvOptions = CsvOptions::default(),
 ) -> String {
   if self.headers.length() == 0 && self.rows.length() == 0 {
     return ""
