@@ -170,3 +170,57 @@ test "table construction header projection and filtering" {
   }
   assert_true(hit_missing)
 }
+
+///|
+test "markdown table left center right alignment" {
+  let headers = ["ID", "Module", "PassRate"]
+  let rows = [["1", "csv", "100.0%"], ["12", "stats", "99.8%"]]
+  let opts = @tabular.MarkdownOptions::custom(
+    alignments=[
+      @tabular.Alignment::Left,
+      @tabular.Alignment::Center,
+      @tabular.Alignment::Right,
+    ],
+    pretty_pad=true,
+  )
+  let md = @tabular.render_markdown_table(headers, rows, options=opts)
+  let expected = "| ID   | Module | PassRate |\n" +
+    "| :--- | :----: | -------: |\n" +
+    "| 1    |  csv   |   100.0% |\n" +
+    "| 12   | stats  |    99.8% |"
+  inspect(md, content=expected)
+}
+
+///|
+test "markdown table pipe escaping and multiline br" {
+  let md = @tabular.render_markdown_table(["Expr", "Notes"], [
+    ["a | b", "first\nsecond\r\nthird"],
+  ])
+  let compact = @tabular.render_markdown_table(
+    ["Expr", "Notes"],
+    [["a | b", "first\nsecond\r\nthird"]],
+    options=@tabular.MarkdownOptions::custom(pretty_pad=false),
+  )
+  inspect(
+    compact,
+    content="| Expr | Notes |\n| :--- | :--- |\n| a \\| b | first<br>second<br>third |",
+  )
+  inspect(
+    md,
+    content="| Expr   | Notes                    |\n| :----- | :----------------------- |\n| a \\| b | first<br>second<br>third |",
+  )
+}
+
+///|
+test "csv_to_markdown pipeline" {
+  let csv = "Name,Score\nAlice,95\nBob,88"
+  let md = @tabular.csv_to_markdown(
+    csv,
+    alignments=[@tabular.Alignment::Left, @tabular.Alignment::Right],
+    pretty_pad=false,
+  )
+  inspect(
+    md,
+    content="| Name | Score |\n| :--- | ---: |\n| Alice | 95 |\n| Bob | 88 |",
+  )
+}
