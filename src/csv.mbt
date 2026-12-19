@@ -345,3 +345,75 @@ pub fn parse_csv(
 pub fn parse_tsv(input : String) -> Array[Array[String]] raise CsvError {
   parse_csv(input, options=CsvOptions::tsv())
 }
+
+///|
+fn needs_quoting(cell : String, options : CsvOptions) -> Bool {
+  let chars : Array[Char] = []
+  for c in cell {
+    if c == options.delimiter || c == options.quote || c == '\n' || c == '\r' {
+      return true
+    }
+    chars.push(c)
+  }
+  let n = chars.length()
+  if n > 0 &&
+    options.trim_whitespace &&
+    (
+      is_horizontal_space(chars[0], options.delimiter, options.quote) ||
+      is_horizontal_space(chars[n - 1], options.delimiter, options.quote)
+    ) {
+    return true
+  }
+  false
+}
+
+///|
+/// Serializes a 2D array of rows into an RFC-4180 compliant CSV/TSV string.
+///
+/// Automatically wraps cells containing delimiters, quotes, or line breaks in
+/// quotes and escapes embedded quotes by doubling them (`""`).
+pub fn stringify_csv(
+  rows : Array[Array[String]],
+  options~ : CsvOptions = CsvOptions::default()
+) -> String {
+  let sb = StringBuilder()
+  let row_count = rows.length()
+  let mut r = 0
+  while r < row_count {
+    if r > 0 {
+      sb.write_string(options.line_ending)
+    }
+    let row = rows[r]
+    let col_count = row.length()
+    let mut c = 0
+    while c < col_count {
+      if c > 0 {
+        sb.write_char(options.delimiter)
+      }
+      let cell = row[c]
+      if needs_quoting(cell, options) {
+        sb.write_char(options.quote)
+        for ch in cell {
+          if ch == options.quote {
+            sb.write_char(options.quote)
+            sb.write_char(options.quote)
+          } else {
+            sb.write_char(ch)
+          }
+        }
+        sb.write_char(options.quote)
+      } else {
+        sb.write_string(cell)
+      }
+      c = c + 1
+    }
+    r = r + 1
+  }
+  sb.to_string()
+}
+
+///|
+/// Serializes a 2D array of rows into a tab-separated values (TSV) string.
+pub fn stringify_tsv(rows : Array[Array[String]]) -> String {
+  stringify_csv(rows, options=CsvOptions::tsv())
+}
