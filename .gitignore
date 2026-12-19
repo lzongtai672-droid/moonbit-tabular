@@ -1,0 +1,7 @@
+﻿_build/
+.mooncakes/
+target/
+verify_logic.mjs
+publish_moonbit.bat
+SUBMIT_GUIDE.md
+moonbit-tabular项目申报书.md
