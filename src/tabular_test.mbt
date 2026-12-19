@@ -1,4 +1,10 @@
 ﻿///|
+fn approx_eq(a : Double, b : Double, eps~ : Double = 0.000001) -> Bool {
+  let diff = if a >= b { a - b } else { b - a }
+  diff <= eps
+}
+
+///|
 test "csv basic parsing and trailing newline" {
   let rows1 = @tabular.parse_csv("id,name,role\n1,Alice,Engineer\n2,Bob,Designer\n")
   assert_eq(rows1, [
@@ -223,4 +229,103 @@ test "csv_to_markdown pipeline" {
     md,
     content="| Name | Score |\n| :--- | ---: |\n| Alice | 95 |\n| Bob | 88 |",
   )
+}
+
+///|
+test "stats number parser decimals and scientific notation" {
+  assert_true(approx_eq(@tabular.parse_number("  42 "), 42.0))
+  assert_true(approx_eq(@tabular.parse_number("-12.345"), -12.345))
+  assert_true(approx_eq(@tabular.parse_number("+0.0025"), 0.0025))
+  assert_true(approx_eq(@tabular.parse_number(".5"), 0.5))
+  assert_true(approx_eq(@tabular.parse_number("5."), 5.0))
+  assert_true(approx_eq(@tabular.parse_number("1.5e-3"), 0.0015))
+  assert_true(approx_eq(@tabular.parse_number("-2.5E+4"), -25000.0))
+  assert_eq(@tabular.parse_number("-0.0"), 0.0)
+
+  let mut hit_bad = false
+  try {
+    let _ = @tabular.parse_number("12.3.4")
+  } catch {
+    @tabular.StatsError::InvalidNumber(raw) => {
+      inspect(raw, content="12.3.4")
+      hit_bad = true
+    }
+    _ => ()
+  }
+  assert_true(hit_bad)
+}
+
+///|
+test "stats mean median odd and even datasets" {
+  let odd_data = [9.0, 1.0, 5.0, 3.0, 7.0]
+  assert_true(approx_eq(@tabular.sum(odd_data), 25.0))
+  assert_true(approx_eq(@tabular.mean(odd_data), 5.0))
+  assert_true(approx_eq(@tabular.median(odd_data), 5.0))
+  assert_eq(odd_data, [9.0, 1.0, 5.0, 3.0, 7.0])
+
+  let even_data = [10.0, 2.0, 8.0, 4.0]
+  assert_true(approx_eq(@tabular.mean(even_data), 6.0))
+  assert_true(approx_eq(@tabular.median(even_data), 6.0))
+  assert_true(approx_eq(@tabular.min_value(even_data), 2.0))
+  assert_true(approx_eq(@tabular.max_value(even_data), 10.0))
+}
+
+///|
+test "stats variance std_dev and percentiles" {
+  let data = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+  assert_true(approx_eq(@tabular.mean(data), 5.0))
+  assert_true(approx_eq(@tabular.variance(data, sample=false), 4.0))
+  assert_true(approx_eq(@tabular.std_dev(data, sample=false), 2.0))
+  assert_true(approx_eq(@tabular.variance(data, sample=true), 32.0 / 7.0))
+
+  let seq = [10.0, 20.0, 30.0, 40.0, 50.0]
+  assert_true(approx_eq(@tabular.percentile(seq, 0.0), 10.0))
+  assert_true(approx_eq(@tabular.percentile(seq, 25.0), 20.0))
+  assert_true(approx_eq(@tabular.percentile(seq, 50.0), 30.0))
+  assert_true(approx_eq(@tabular.percentile(seq, 75.0), 40.0))
+  assert_true(approx_eq(@tabular.percentile(seq, 100.0), 50.0))
+
+  let mut hit_p_err = false
+  try {
+    let _ = @tabular.percentile(seq, 105.0)
+  } catch {
+    @tabular.StatsError::InvalidPercentile(p) => {
+      assert_true(approx_eq(p, 105.0))
+      hit_p_err = true
+    }
+    _ => ()
+  }
+  assert_true(hit_p_err)
+}
+
+///|
+test "stats summarize_column with missing tokens" {
+  let col = ["10", "", "20", "NA", "30", "null", "40", "N/A", "50", "-"]
+  let s = @tabular.summarize_column(col)
+  inspect(s.count, content="5")
+  inspect(s.null_count, content="5")
+  assert_true(approx_eq(s.sum, 150.0))
+  assert_true(approx_eq(s.mean, 30.0))
+  assert_true(approx_eq(s.median, 30.0))
+  assert_true(approx_eq(s.min, 10.0))
+  assert_true(approx_eq(s.max, 50.0))
+  assert_true(approx_eq(s.p25, 20.0))
+  assert_true(approx_eq(s.p75, 40.0))
+  assert_true(approx_eq(s.iqr, 20.0))
+}
+
+///|
+test "end_to_end table describe_markdown statistical report" {
+  let csv = "service,latency_ms,qps\n" +
+    "gateway,10,100\n" +
+    "auth,20,NA\n" +
+    "search,30,300\n" +
+    "cache,,200"
+  let tbl = @tabular.Table::from_csv(csv)
+  let report = tbl.describe_markdown(["latency_ms", "qps"], decimals=2)
+  let expected = "| Column     | Count | Missing |   Mean | StdDev |    Min | Median |    Max |\n" +
+    "| :--------- | ----: | ------: | -----: | -----: | -----: | -----: | -----: |\n" +
+    "| latency_ms |     3 |       1 |  20.00 |   8.16 |  10.00 |  20.00 |  30.00 |\n" +
+    "| qps        |     3 |       1 | 200.00 |  81.65 | 100.00 | 200.00 | 300.00 |"
+  inspect(report, content=expected)
 }
