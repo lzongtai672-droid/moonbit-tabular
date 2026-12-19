@@ -216,6 +216,20 @@ pub fn parse_number(raw : String) -> Double raise StatsError {
 }
 
 ///|
+fn is_missing_token(trimmed : String) -> Bool {
+  trimmed == "" ||
+  trimmed == "NA" ||
+  trimmed == "N/A" ||
+  trimmed == "na" ||
+  trimmed == "n/a" ||
+  trimmed == "null" ||
+  trimmed == "NULL" ||
+  trimmed == "NaN" ||
+  trimmed == "nan" ||
+  trimmed == "-"
+}
+
+///|
 fn copy_and_sort(values : Array[Double]) -> Array[Double] {
   let arr : Array[Double] = []
   let mut i = 0
@@ -357,4 +371,212 @@ pub fn percentile(values : Array[Double], p : Double) -> Double raise StatsError
   }
   let sorted = copy_and_sort(values)
   sorted_percentile(sorted, p)
+}
+
+///|
+/// Computes population variance (`sample = false`) or unbiased sample variance (`sample = true`)
+/// using Welford's numerically stable online algorithm.
+pub fn variance(
+  values : Array[Double],
+  sample~ : Bool = false
+) -> Double raise StatsError {
+  let n = values.length()
+  if n == 0 {
+    raise StatsError::EmptyDataset
+  }
+  if n == 1 {
+    return 0.0
+  }
+  let mut running_mean = 0.0
+  let mut m2 = 0.0
+  let mut i = 0
+  while i < n {
+    let count = (i + 1).to_double()
+    let x = values[i]
+    let delta = x - running_mean
+    running_mean = running_mean + delta / count
+    let delta2 = x - running_mean
+    m2 = m2 + delta * delta2
+    i = i + 1
+  }
+  if sample {
+    m2 / (n - 1).to_double()
+  } else {
+    m2 / n.to_double()
+  }
+}
+
+///|
+/// Computes population standard deviation (`sample = false`) or sample standard deviation (`sample = true`).
+pub fn std_dev(
+  values : Array[Double],
+  sample~ : Bool = false
+) -> Double raise StatsError {
+  variance(values, sample~).sqrt()
+}
+
+///|
+/// Computes all descriptive statistics for a numeric array in a single summary struct.
+pub fn summarize(
+  values : Array[Double],
+  null_count~ : Int = 0
+) -> ColumnSummary raise StatsError {
+  let n = values.length()
+  if n == 0 {
+    raise StatsError::EmptyDataset
+  }
+  let sorted = copy_and_sort(values)
+  let total = sum(sorted)
+  let avg = total / n.to_double()
+  let med = if n % 2 == 1 {
+    sorted[n / 2]
+  } else {
+    (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+  }
+  let pop_var = variance(values, sample=false)
+  let samp_var = variance(values, sample=true)
+  let q25 = sorted_percentile(sorted, 25.0)
+  let q75 = sorted_percentile(sorted, 75.0)
+  {
+    count: n,
+    null_count,
+    sum: total,
+    mean: avg,
+    median: med,
+    min: sorted[0],
+    max: sorted[n - 1],
+    variance: pop_var,
+    sample_variance: samp_var,
+    std_dev: pop_var.sqrt(),
+    sample_std_dev: samp_var.sqrt(),
+    p25: q25,
+    p75: q75,
+    iqr: q75 - q25,
+  }
+}
+
+///|
+/// Parses a raw string column and computes descriptive statistics.
+///
+/// When `ignore_missing` is `true` (default), blank cells and standard null markers
+/// (`""`, `"NA"`, `"N/A"`, `"null"`, `"NaN"`, `"-"`) are counted in `null_count` and skipped.
+pub fn summarize_column(
+  cells : Array[String],
+  ignore_missing~ : Bool = true
+) -> ColumnSummary raise StatsError {
+  let nums : Array[Double] = []
+  let mut nulls = 0
+  let mut i = 0
+  while i < cells.length() {
+    let trimmed = trim_ascii(cells[i])
+    if ignore_missing && is_missing_token(trimmed) {
+      nulls = nulls + 1
+    } else {
+      nums.push(parse_number(cells[i]))
+    }
+    i = i + 1
+  }
+  summarize(nums, null_count=nulls)
+}
+
+///|
+/// Formats a `Double` with fixed decimal places (`0 <= decimals <= 6`) and half-up rounding.
+pub fn format_fixed(val : Double, decimals~ : Int = 2) -> String {
+  let d = if decimals < 0 {
+    0
+  } else if decimals > 6 {
+    6
+  } else {
+    decimals
+  }
+  let mut factor = 1
+  let mut k = 0
+  while k < d {
+    factor = factor * 10
+    k = k + 1
+  }
+  let is_neg = val < 0.0
+  let abs_val = if is_neg { -val } else { val }
+  let scaled = abs_val * factor.to_double() + 0.5
+  if scaled > 2000000000.0 {
+    return val.to_string()
+  }
+  let rounded = scaled.to_int()
+  let sign_prefix = if is_neg && rounded > 0 { "-" } else { "" }
+  let whole = rounded / factor
+  if d == 0 {
+    return "\{sign_prefix}\{whole}"
+  }
+  let frac = rounded % factor
+  let frac_str = frac.to_string()
+  let mut frac_len = 0
+  for _ in frac_str {
+    frac_len = frac_len + 1
+  }
+  let sb = StringBuilder()
+  sb.write_string(sign_prefix)
+  sb.write_string(whole.to_string())
+  sb.write_char('.')
+  let mut pad = d - frac_len
+  while pad > 0 {
+    sb.write_char('0')
+    pad = pad - 1
+  }
+  sb.write_string(frac_str)
+  sb.to_string()
+}
+
+///|
+/// Computes a `ColumnSummary` for a named column in a `Table`.
+pub fn Table::describe_column(
+  self : Table,
+  column_name : String,
+  ignore_missing~ : Bool = true
+) -> ColumnSummary raise {
+  let cells = self.column(column_name)
+  summarize_column(cells, ignore_missing~)
+}
+
+///|
+/// Generates a formatted GFM Markdown statistical report table for selected numeric columns.
+pub fn Table::describe_markdown(
+  self : Table,
+  numeric_columns : Array[String],
+  decimals~ : Int = 2
+) -> String raise {
+  let report_headers = [
+    "Column", "Count", "Missing", "Mean", "StdDev", "Min", "Median", "Max",
+  ]
+  let report_rows : Array[Array[String]] = []
+  let mut i = 0
+  while i < numeric_columns.length() {
+    let col_name = numeric_columns[i]
+    let s = self.describe_column(col_name)
+    report_rows.push([
+      col_name,
+      s.count.to_string(),
+      s.null_count.to_string(),
+      format_fixed(s.mean, decimals~),
+      format_fixed(s.std_dev, decimals~),
+      format_fixed(s.min, decimals~),
+      format_fixed(s.median, decimals~),
+      format_fixed(s.max, decimals~),
+    ])
+    i = i + 1
+  }
+  let alignments = [
+    Alignment::Left,
+    Alignment::Right,
+    Alignment::Right,
+    Alignment::Right,
+    Alignment::Right,
+    Alignment::Right,
+    Alignment::Right,
+    Alignment::Right,
+  ]
+  render_markdown_table(
+    report_headers,
+    report_rows,
+    options=MarkdownOptions::custom(alignments~, pretty_pad=true),
+  )
 }
