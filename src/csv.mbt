@@ -417,3 +417,188 @@ pub fn stringify_csv(
 pub fn stringify_tsv(rows : Array[Array[String]]) -> String {
   stringify_csv(rows, options=CsvOptions::tsv())
 }
+
+///|
+/// Rectangular tabular dataset with named column headers and typed helper views.
+#derive(Debug, Eq)
+pub(all) struct Table {
+  headers : Array[String]
+  rows : Array[Array[String]]
+}
+
+///|
+/// Constructs a validated rectangular `Table`, ensuring every row matches `headers.length()`.
+pub fn Table::new(
+  headers : Array[String],
+  rows : Array[Array[String]]
+) -> Table raise CsvError {
+  let expected = headers.length()
+  let mut r = 0
+  while r < rows.length() {
+    let actual = rows[r].length()
+    if actual != expected {
+      raise CsvError::InconsistentColumnCount(r, expected, actual)
+    }
+    r = r + 1
+  }
+  { headers, rows }
+}
+
+///|
+/// Parses a CSV/TSV string directly into a validated rectangular `Table`.
+///
+/// When `has_header` is `true` (default), the first record is used as column names.
+/// When `has_header` is `false`, synthetic names `col_0`, `col_1`, ... are generated.
+pub fn Table::from_csv(
+  input : String,
+  has_header~ : Bool = true,
+  options~ : CsvOptions = CsvOptions::default()
+) -> Table raise CsvError {
+  let raw_rows = parse_csv(input, options~)
+  if raw_rows.length() == 0 {
+    return { headers: [], rows: [] }
+  }
+  if has_header {
+    let headers = raw_rows[0]
+    let data_rows : Array[Array[String]] = []
+    let expected = headers.length()
+    let mut r = 1
+    while r < raw_rows.length() {
+      let actual = raw_rows[r].length()
+      if actual != expected {
+        raise CsvError::InconsistentColumnCount(r, expected, actual)
+      }
+      data_rows.push(raw_rows[r])
+      r = r + 1
+    }
+    { headers, rows: data_rows }
+  } else {
+    let expected = raw_rows[0].length()
+    let headers : Array[String] = []
+    let mut c = 0
+    while c < expected {
+      headers.push("col_\{c}")
+      c = c + 1
+    }
+    Table::new(headers, raw_rows)
+  }
+}
+
+///|
+/// Returns the number of data rows (excluding headers).
+pub fn Table::row_count(self : Table) -> Int {
+  self.rows.length()
+}
+
+///|
+/// Returns the number of columns.
+pub fn Table::col_count(self : Table) -> Int {
+  self.headers.length()
+}
+
+///|
+/// Finds the zero-based index of a column by exact header name.
+pub fn Table::column_index(self : Table, name : String) -> Int raise CsvError {
+  let mut i = 0
+  while i < self.headers.length() {
+    if self.headers[i] == name {
+      return i
+    }
+    i = i + 1
+  }
+  raise CsvError::ColumnNotFound(name)
+}
+
+///|
+/// Extracts all cell values in the column at `index`.
+pub fn Table::column_at(
+  self : Table,
+  index : Int
+) -> Array[String] raise CsvError {
+  let total = self.headers.length()
+  if index < 0 || index >= total {
+    raise CsvError::ColumnIndexOutOfBounds(index, total)
+  }
+  let out : Array[String] = []
+  let mut r = 0
+  while r < self.rows.length() {
+    out.push(self.rows[r][index])
+    r = r + 1
+  }
+  out
+}
+
+///|
+/// Extracts all cell values in the column matching `name`.
+pub fn Table::column(self : Table, name : String) -> Array[String] raise CsvError {
+  let idx = self.column_index(name)
+  self.column_at(idx)
+}
+
+///|
+/// Returns a new `Table` retaining only rows that satisfy `predicate`.
+pub fn Table::filter_rows(
+  self : Table,
+  predicate : (Array[String]) -> Bool
+) -> Table {
+  let filtered : Array[Array[String]] = []
+  let mut r = 0
+  while r < self.rows.length() {
+    if predicate(self.rows[r]) {
+      filtered.push(self.rows[r])
+    }
+    r = r + 1
+  }
+  { headers: self.headers, rows: filtered }
+}
+
+///|
+/// Projects a subset (or reordered view) of columns by header names.
+pub fn Table::select_columns(
+  self : Table,
+  names : Array[String]
+) -> Table raise CsvError {
+  let indices : Array[Int] = []
+  let new_headers : Array[String] = []
+  let mut i = 0
+  while i < names.length() {
+    let idx = self.column_index(names[i])
+    indices.push(idx)
+    new_headers.push(names[i])
+    i = i + 1
+  }
+  let new_rows : Array[Array[String]] = []
+  let mut r = 0
+  while r < self.rows.length() {
+    let projected : Array[String] = []
+    let mut k = 0
+    while k < indices.length() {
+      projected.push(self.rows[r][indices[k]])
+      k = k + 1
+    }
+    new_rows.push(projected)
+    r = r + 1
+  }
+  { headers: new_headers, rows: new_rows }
+}
+
+///|
+/// Serializes the `Table` (including header row) back to CSV/TSV format.
+pub fn Table::to_csv(
+  self : Table,
+  options~ : CsvOptions = CsvOptions::default()
+) -> String {
+  if self.headers.length() == 0 && self.rows.length() == 0 {
+    return ""
+  }
+  let all_rows : Array[Array[String]] = []
+  if self.headers.length() > 0 {
+    all_rows.push(self.headers)
+  }
+  let mut r = 0
+  while r < self.rows.length() {
+    all_rows.push(self.rows[r])
+    r = r + 1
+  }
+  stringify_csv(all_rows, options~)
+}
