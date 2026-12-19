@@ -67,3 +67,281 @@ pub fn CsvOptions::custom(
     line_ending,
   }
 }
+
+///|
+/// Internal finite-state automaton states for RFC-4180 lexical analysis.
+priv enum ParseState {
+  FieldStart
+  Unquoted
+  InQuotes
+  AfterQuote
+}
+
+///|
+fn is_horizontal_space(ch : Char, delimiter : Char, quote : Char) -> Bool {
+  (ch == ' ' || ch == '\t') && ch != delimiter && ch != quote
+}
+
+///|
+fn trim_horizontal_spaces(
+  raw : String,
+  delimiter : Char,
+  quote : Char
+) -> String {
+  let chars : Array[Char] = []
+  for c in raw {
+    chars.push(c)
+  }
+  let n = chars.length()
+  if n == 0 {
+    return ""
+  }
+  let mut start = 0
+  while start < n && is_horizontal_space(chars[start], delimiter, quote) {
+    start = start + 1
+  }
+  let mut end = n - 1
+  while end >= start && is_horizontal_space(chars[end], delimiter, quote) {
+    end = end - 1
+  }
+  if start > end {
+    return ""
+  }
+  let sb = StringBuilder()
+  let mut k = start
+  while k <= end {
+    sb.write_char(chars[k])
+    k = k + 1
+  }
+  sb.to_string()
+}
+
+///|
+fn finalize_field(
+  buf : StringBuilder,
+  was_quoted : Bool,
+  options : CsvOptions
+) -> String {
+  let raw = buf.to_string()
+  if options.trim_whitespace && !was_quoted {
+    trim_horizontal_spaces(raw, options.delimiter, options.quote)
+  } else {
+    raw
+  }
+}
+
+///|
+fn should_commit_row(
+  row : Array[String],
+  row_had_quotes : Bool,
+  options : CsvOptions
+) -> Bool {
+  if options.skip_empty_lines &&
+    !row_had_quotes &&
+    row.length() == 1 &&
+    row[0] == "" {
+    false
+  } else {
+    true
+  }
+}
+
+///|
+/// Parses an RFC-4180 compliant CSV/TSV string into a 2D array of string cells.
+///
+/// Supports quoted fields, doubled quote escapes (`""`), multi-line quoted cells,
+/// CRLF / LF / CR line endings, custom delimiters, whitespace trimming, and
+/// exact `(line, column)` diagnostics on malformed inputs.
+pub fn parse_csv(
+  input : String,
+  options~ : CsvOptions = CsvOptions::default()
+) -> Array[Array[String]] raise CsvError {
+  let chars : Array[Char] = []
+  for c in input {
+    chars.push(c)
+  }
+  let n = chars.length()
+  let rows : Array[Array[String]] = []
+  if n == 0 {
+    return rows
+  }
+  let mut current_row : Array[String] = []
+  let mut field_buf = StringBuilder()
+  let mut state = ParseState::FieldStart
+  let mut field_was_quoted = false
+  let mut row_had_quotes = false
+  let mut quote_start_line = 1
+  let mut quote_start_col = 1
+  let mut line = 1
+  let mut col = 1
+  let mut i = 0
+
+  while i < n {
+    let ch = chars[i]
+    match state {
+      ParseState::FieldStart =>
+        if options.trim_whitespace &&
+          is_horizontal_space(ch, options.delimiter, options.quote) {
+          col = col + 1
+        } else if ch == options.quote {
+          state = ParseState::InQuotes
+          field_was_quoted = true
+          row_had_quotes = true
+          quote_start_line = line
+          quote_start_col = col
+          col = col + 1
+        } else if ch == options.delimiter {
+          current_row.push("")
+          field_buf = StringBuilder()
+          field_was_quoted = false
+          col = col + 1
+        } else if ch == '\r' || ch == '\n' {
+          if ch == '\r' && i + 1 < n && chars[i + 1] == '\n' {
+            i = i + 1
+          }
+          current_row.push("")
+          if should_commit_row(current_row, row_had_quotes, options) {
+            rows.push(current_row)
+          }
+          current_row = []
+          field_buf = StringBuilder()
+          field_was_quoted = false
+          row_had_quotes = false
+          line = line + 1
+          col = 1
+        } else {
+          field_buf.write_char(ch)
+          state = ParseState::Unquoted
+          col = col + 1
+        }
+      ParseState::Unquoted =>
+        if ch == options.delimiter {
+          let val = finalize_field(field_buf, field_was_quoted, options)
+          current_row.push(val)
+          field_buf = StringBuilder()
+          field_was_quoted = false
+          state = ParseState::FieldStart
+          col = col + 1
+        } else if ch == '\r' || ch == '\n' {
+          if ch == '\r' && i + 1 < n && chars[i + 1] == '\n' {
+            i = i + 1
+          }
+          let val = finalize_field(field_buf, field_was_quoted, options)
+          current_row.push(val)
+          if should_commit_row(current_row, row_had_quotes, options) {
+            rows.push(current_row)
+          }
+          current_row = []
+          field_buf = StringBuilder()
+          field_was_quoted = false
+          row_had_quotes = false
+          state = ParseState::FieldStart
+          line = line + 1
+          col = 1
+        } else if ch == options.quote {
+          if options.strict {
+            raise CsvError::UnexpectedQuoteInUnquotedField(line, col)
+          } else {
+            field_buf.write_char(ch)
+            col = col + 1
+          }
+        } else {
+          field_buf.write_char(ch)
+          col = col + 1
+        }
+      ParseState::InQuotes =>
+        if ch == options.quote {
+          if i + 1 < n && chars[i + 1] == options.quote {
+            field_buf.write_char(options.quote)
+            i = i + 1
+            col = col + 2
+          } else {
+            state = ParseState::AfterQuote
+            col = col + 1
+          }
+        } else if ch == '\n' {
+          field_buf.write_char('\n')
+          line = line + 1
+          col = 1
+        } else if ch == '\r' {
+          field_buf.write_char('\r')
+          if i + 1 < n && chars[i + 1] == '\n' {
+            col = col + 1
+          } else {
+            line = line + 1
+            col = 1
+          }
+        } else {
+          field_buf.write_char(ch)
+          col = col + 1
+        }
+      ParseState::AfterQuote =>
+        if ch == options.delimiter {
+          current_row.push(field_buf.to_string())
+          field_buf = StringBuilder()
+          field_was_quoted = false
+          state = ParseState::FieldStart
+          col = col + 1
+        } else if ch == '\r' || ch == '\n' {
+          if ch == '\r' && i + 1 < n && chars[i + 1] == '\n' {
+            i = i + 1
+          }
+          current_row.push(field_buf.to_string())
+          if should_commit_row(current_row, row_had_quotes, options) {
+            rows.push(current_row)
+          }
+          current_row = []
+          field_buf = StringBuilder()
+          field_was_quoted = false
+          row_had_quotes = false
+          state = ParseState::FieldStart
+          line = line + 1
+          col = 1
+        } else if options.trim_whitespace &&
+          is_horizontal_space(ch, options.delimiter, options.quote) {
+          col = col + 1
+        } else if options.strict {
+          raise CsvError::UnexpectedCharAfterQuote(line, col, ch)
+        } else {
+          field_buf.write_char(ch)
+          field_was_quoted = false
+          state = ParseState::Unquoted
+          col = col + 1
+        }
+    }
+    i = i + 1
+  }
+
+  match state {
+    ParseState::InQuotes =>
+      raise CsvError::UnterminatedQuote(quote_start_line, quote_start_col)
+    ParseState::FieldStart =>
+      if current_row.length() > 0 {
+        current_row.push("")
+        if should_commit_row(current_row, row_had_quotes, options) {
+          rows.push(current_row)
+        }
+      }
+    ParseState::Unquoted => {
+      let val = finalize_field(field_buf, field_was_quoted, options)
+      current_row.push(val)
+      if should_commit_row(current_row, row_had_quotes, options) {
+        rows.push(current_row)
+      }
+    }
+    ParseState::AfterQuote => {
+      current_row.push(field_buf.to_string())
+      if should_commit_row(current_row, row_had_quotes, options) {
+        rows.push(current_row)
+      }
+    }
+  }
+
+  rows
+}
+
+///|
+/// Parses a tab-separated values (TSV) string into a 2D array of string cells.
+pub fn parse_tsv(input : String) -> Array[Array[String]] raise CsvError {
+  parse_csv(input, options=CsvOptions::tsv())
+}
